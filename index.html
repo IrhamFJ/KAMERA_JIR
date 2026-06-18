@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PhotoShoot Remote Sync</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome untuk Icon -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Menggunakan Firebase SDK v10 Compat untuk kestabilan penuh tanpa bundler -->
+    <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col font-sans selection:bg-indigo-500 selection:text-white">
+
+    <!-- Header -->
+    <header class="border-b border-zinc-800 bg-zinc-900/50 backdrop-blur px-4 py-3 sticky top-0 z-50">
+        <div class="max-w-6xl mx-auto flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="bg-indigo-600 p-2 rounded-lg text-white">
+                    <i class="fa-solid fa-camera text-xl animate-pulse"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg tracking-tight">V-Shoot <span class="text-indigo-400 text-xs px-2 py-0.5 rounded-full bg-indigo-950 border border-indigo-800">Pro</span></h1>
+                    <p class="text-xs text-zinc-400">Penyimpanan Jarak Jauh via Code Pairing</p>
+                </div>
+            </div>
+            <div id="connectionStatus" class="flex items-center space-x-2 text-xs bg-zinc-800 px-3 py-1.5 rounded-full">
+                <span class="w-2 h-2 rounded-full bg-red-500 animate-ping" id="statusDot"></span>
+                <span id="statusText" class="text-zinc-300">Menghubungkan Layanan...</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-grow max-w-6xl w-full mx-auto p-4 flex flex-col justify-center">
+        <!-- SELEKSI ROLE (Awal Masuk) -->
+        <div id="roleSelection" class="grid md:grid-cols-2 gap-6 max-w-2xl mx-auto w-full my-8">
+            <!-- Pilihan Laptop -->
+            <button onclick="setRole('laptop')" class="group relative flex flex-col items-center justify-center p-8 bg-zinc-900 hover:bg-zinc-800 border-2 border-zinc-800 hover:border-indigo-500 rounded-2xl transition-all duration-300 shadow-xl overflow-hidden text-center cursor-pointer">
+                <div class="absolute inset-0 bg-gradient-to-br from-indigo-600/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <div class="w-20 h-20 bg-indigo-950 text-indigo-400 rounded-full flex items-center justify-center mb-4 border border-indigo-800 group-hover:scale-110 transition-transform">
+                    <i class="fa-solid fa-laptop text-4xl"></i>
+                </div>
+                <h3 class="text-xl font-bold mb-2 text-zinc-100">Gunakan sebagai LAPTOP</h3>
+                <p class="text-sm text-zinc-400">Layar bidik kamera utama. Menghasilkan kode pairing untuk HP.</p>
+                <span class="mt-6 text-xs text-indigo-400 font-semibold group-hover:translate-x-1 transition-transform">Pilih Mode Studio &rarr;</span>
+            </button>
+
+            <!-- Pilihan HP -->
+            <button onclick="setRole('phone')" class="group relative flex flex-col items-center justify-center p-8 bg-zinc-900 hover:bg-zinc-800 border-2 border-zinc-800 hover:border-emerald-500 rounded-2xl transition-all duration-300 shadow-xl overflow-hidden text-center cursor-pointer">
+                <div class="absolute inset-0 bg-gradient-to-br from-emerald-600/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <div class="w-20 h-20 bg-emerald-950 text-emerald-400 rounded-full flex items-center justify-center mb-4 border border-emerald-800 group-hover:scale-110 transition-transform">
+                    <i class="fa-solid fa-mobile-screen-button text-4xl"></i>
+                </div>
+                <h3 class="text-xl font-bold mb-2 text-zinc-100">Gunakan sebagai HP</h3>
+                <p class="text-sm text-zinc-400">Masukkan kode dari laptop untuk menyimpan foto langsung di galeri HP.</p>
+                <span class="mt-6 text-xs text-emerald-400 font-semibold group-hover:translate-x-1 transition-transform">Pilih Mode Receiver &rarr;</span>
+            </button>
+        </div>
+
+        <!-- PLAYGROUND STUDIO: LAPTOP MODE -->
+        <div id="laptopWorkspace" class="hidden grid lg:grid-cols-3 gap-6">
+            <!-- Kolom Kiri: Kamera & Viewfinder -->
+            <div class="lg:col-span-2 space-y-4">
+                <div class="bg-zinc-900 rounded-2xl border border-zinc-800 overflow-hidden relative shadow-2xl aspect-video flex items-center justify-center">
+                    <!-- Kamera Viewfinder -->
+                    <video id="webcam" class="w-full h-full object-cover scale-x-[-1]" autoplay playsinline></video>
+                    
+                    <!-- Flash Effect Overlay -->
+                    <div id="flashEffect" class="absolute inset-0 bg-white opacity-0 transition-opacity pointer-events-none duration-75 z-20"></div>
+
+                    <!-- Overlay Bingkai Foto -->
+                    <div class="absolute inset-4 border border-white/20 pointer-events-none flex flex-col justify-between p-4 z-10">
+                        <div class="flex justify-between text-[10px] tracking-widest text-white/60 font-mono">
+                            <span>RAW 16:9</span>
+                            <span>REC ●</span>
+                        </div>
+                        <div class="flex justify-between text-[10px] tracking-widest text-white/60 font-mono">
+                            <span>ISO 400</span>
+                            <span>60 FPS</span>
+                        </div>
+                    </div>
+
+                    <!-- Loading / Keterangan Kunci -->
+                    <div id="cameraPlaceholder" class="absolute inset-0 bg-zinc-950 flex flex-col items-center justify-center text-center p-4 z-30">
+                        <i class="fa-solid fa-camera-rotate text-4xl text-zinc-600 mb-2 animate-spin"></i>
+                        <p class="text-zinc-400 text-sm">Menyiapkan Kamera...</p>
+                    </div>
+                </div>
+
+                <!-- Kontrol Kamera -->
+                <div class="bg-zinc-900 p-4 rounded-xl border border-zinc-800 flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center space-x-2">
+                        <button onclick="takePicture()" class="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold px-6 py-3 rounded-lg flex items-center space-x-2 transition-all shadow-lg shadow-indigo-600/20 cursor-pointer">
+                            <i class="fa-solid fa-circle-dot"></i>
+                            <span>AMBIL FOTO</span>
+                        </button>
+                        <select id="cameraSelect" onchange="changeCamera()" class="bg-zinc-800 text-xs border border-zinc-700 rounded-lg px-3 py-2.5 focus:ring-1 focus:ring-indigo-500 outline-none text-zinc-300"></select>
+                    </div>
+
+                    <div class="text-right text-xs text-zinc-400">
+                        Penyimpanan HP Aktif: <span id="syncDeviceCount" class="font-bold text-red-500">0 HP Terhubung</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kolom Kanan: Panel Pairing & Hasil Foto Terakhir -->
+            <div class="space-y-6">
+                <!-- Box Pairing -->
+                <div class="bg-zinc-900 p-6 rounded-2xl border border-zinc-800 shadow-xl relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-32 h-32 bg-indigo-600/5 rounded-full blur-3xl pointer-events-none"></div>
+                    <h3 class="text-sm font-bold tracking-wider text-zinc-400 uppercase mb-4">Langkah 1: Hubungkan HP</h3>
+                    <p class="text-xs text-zinc-400 mb-4">Buka website ini di HP Anda, pilih mode HP, kemudian masukkan kode unik di bawah ini:</p>
+                    
+                    <div class="flex items-center space-x-2 bg-zinc-950 p-4 rounded-xl border border-zinc-800">
+                        <span id="pairingCodeDisplay" class="text-3xl font-mono font-black tracking-widest text-indigo-400 flex-grow text-center">------</span>
+                        <button onclick="copyPairingCode()" class="text-zinc-400 hover:text-white p-2 cursor-pointer" title="Salin Kode">
+                            <i class="fa-regular fa-copy text-lg"></i>
+                        </button>
+                    </div>
+                    <div class="mt-3 text-[10px] text-zinc-500 text-center">
+                        Kode sinkronisasi ini ditenagai oleh cloud database realtime.
+                    </div>
+                </div>
+
+                <!-- Galeri Hasil Foto Laptop -->
+                <div class="bg-zinc-900 p-6 rounded-2xl border border-zinc-800 shadow-xl flex-grow flex flex-col min-h-[300px]">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-sm tracking-wider text-zinc-400 uppercase">Galeri Studio</h3>
+                        <span class="text-xs bg-zinc-800 px-2.5 py-1 rounded-full text-zinc-300" id="photoCounter">0 Foto</span>
+                    </div>
+                    <div id="laptopGallery" class="grid grid-cols-2 gap-2 max-h-[320px] overflow-y-auto pr-1">
+                        <!-- Foto akan dirender di sini secara dinamis -->
+                        <div id="emptyLaptopGallery" class="col-span-2 py-12 text-center text-zinc-600 text-xs flex flex-col items-center">
+                            <i class="fa-regular fa-images text-3xl mb-2"></i>
+                            Belum ada foto yang diambil.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- INTERFACE HP / RECEIVER MODE -->
+        <div id="phoneWorkspace" class="hidden max-w-md mx-auto w-full bg-zinc-900 p-6 rounded-2xl border border-zinc-800 shadow-2xl space-y-6">
+            <!-- Form Input Kode Pairing -->
+            <div id="phonePairingForm" class="space-y-4">
+                <div class="text-center">
+                    <div class="w-16 h-16 bg-emerald-950 text-emerald-400 rounded-full flex items-center justify-center mx-auto mb-3 border border-emerald-800">
+                        <i class="fa-solid fa-link text-2xl"></i>
+                    </div>
+                    <h2 class="text-lg font-bold">Sambungkan ke Laptop</h2>
+                    <p class="text-xs text-zinc-400 px-4 mt-1">Masukkan 6 digit kode yang tampil di layar laptop Studio Anda.</p>
+                </div>
+
+                <div class="space-y-2">
+                    <input type="text" id="phoneCodeInput" pattern="[0-9]*" inputmode="numeric" placeholder="CONTOH: 928374" autocomplete="off" autocorrect="off" autocapitalize="none" class="w-full bg-zinc-950 border-2 border-zinc-800 focus:border-emerald-500 rounded-xl px-4 py-3.5 text-center text-xl font-mono tracking-widest uppercase outline-none transition-all placeholder:text-zinc-700 text-emerald-400">
+                    <button onclick="connectPhone()" class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-bold py-3 rounded-xl transition-all shadow-lg shadow-emerald-900/20 cursor-pointer">
+                        <i class="fa-solid fa-circle-check mr-1"></i> Hubungkan Perangkat
+                    </button>
+                </div>
+            </div>
+
+            <!-- Setelah HP Terhubung -->
+            <div id="phoneConnectedView" class="hidden space-y-6">
+                <!-- Status & Tombol Remote Shutter -->
+                <div class="bg-zinc-950 p-4 rounded-xl border border-zinc-800 text-center relative overflow-hidden">
+                    <div class="absolute top-2 right-2 flex items-center space-x-1">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span class="text-[10px] text-emerald-400 font-mono">SINKRON</span>
+                    </div>
+                    <p class="text-[10px] text-zinc-500 uppercase tracking-widest">Terhubung Ke Studio Code</p>
+                    <p id="connectedCodeDisplay" class="text-lg font-mono font-bold text-white mt-1">------</p>
+
+                    <!-- Tombol Jepret Remote -->
+                    <button onclick="triggerRemoteShutter()" class="mt-4 mx-auto w-24 h-24 bg-red-600 active:bg-red-700 border-8 border-zinc-900 rounded-full flex items-center justify-center shadow-2xl active:scale-95 transition-all focus:outline-none cursor-pointer" title="Tekan untuk mengambil gambar di Laptop">
+                        <div class="w-12 h-12 bg-white rounded-full"></div>
+                    </button>
+                    <p class="text-xs text-zinc-400 mt-2">Ketuk untuk mengambil foto dari jarak jauh</p>
+                </div>
+
+                <!-- Bagian Penyimpanan / Galeri HP -->
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-bold text-xs tracking-wider text-zinc-400 uppercase">Penyimpanan HP Anda</h3>
+                        <span class="text-[10px] bg-zinc-800 text-zinc-300 px-2 py-0.5 rounded-full" id="phonePhotoCount">0 Tersimpan</span>
+                    </div>
+
+                    <div id="phoneGallery" class="grid grid-cols-2 gap-2 max-h-[300px] overflow-y-auto pr-1">
+                        <!-- Foto yang tersinkronisasi otomatis akan muncul di sini -->
+                        <div id="emptyPhoneGallery" class="col-span-2 py-12 text-center text-zinc-600 text-xs">
+                            <i class="fa-solid fa-download text-2xl mb-2 animate-bounce"></i>
+                            <p>Menunggu foto diambil dari laptop...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Custom Toast Notification -->
+    <div id="toast" class="fixed bottom-6 right-6 z-50 transform translate-y-20 opacity-0 transition-all duration-300 bg-indigo-600 text-white px-4 py-3 rounded-lg shadow-2xl flex items-center space-x-2 text-sm">
+        <i id="toastIcon" class="fa-solid fa-info-circle"></i>
+        <span id="toastMessage">Pesan Toast</span>
+    </div>
+
+    <!-- Hidden Canvas untuk pemrosesan foto -->
+    <canvas id="photoCanvas" class="hidden"></canvas>
+
+    <footer class="border-t border-zinc-900 py-6 text-center text-xs text-zinc-600 mt-8">
+        <p>&copy; 2026 V-Shoot Pro. Sistem Sinkronisasi Realtime.</p>
+    </footer>
+
+    <script>
+        // --- CONFIG & UTILS ---
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'photoshoot-sync-app';
+        let firebaseConfig = null;
+        let app = null;
+        let auth = null;
+        let db = null;
+
+        // Public/Default Firebase Config fallback otomatis jika env kosong
+        const fallbackConfig = {
+            apiKey: "AIzaSyAs-3eL_g6Ld1g2_FallbackDummyKeyNoRisk",
+            authDomain: "photoshoot-sync-app.firebaseapp.com",
+            projectId: "photoshoot-sync-app",
+            storageBucket: "photoshoot-sync-app.appspot.com",
+            messagingSenderId: "831920381029",
+            appId: "1:831920381029:web:a12b3c4d5e6f7g8h"
+        };
+
+        // Ambil config aman
+        try {
+            if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                firebaseConfig = JSON.parse(__firebase_config);
+            } else {
+                firebaseConfig = fallbackConfig;
+            }
+            firebase.initializeApp(firebaseConfig);
+            auth = firebase.auth();
+            db = firebase.firestore();
+        } catch (e) {
+            console.error("Gagal inisialisasi Firebase Config, beralih ke cadangan:", e);
+            try {
+                firebase.initializeApp(fallbackConfig);
+                auth = firebase.auth();
+                db = firebase.firestore();
+            } catch (fallbackError) {
+                console.error("Inisialisasi cadangan gagal:", fallbackError);
+            }
+        }
+
+        // State Global Aplikasi
+        let myRole = ''; 
+        let currentUserId = null;
+        let pairingCode = ''; 
+        let activeStream = null;
+        let unsubscribeDb = null;
+        let isSavingPhoto = false;
+        let lastProcessedTriggerTime = 0; // Mengeliminasi clock desync bug antar perangkat
+
+        // Callback and Promise untuk menjamin Rule 3 (Auth Before Queries)
+        let authResolve;
+        const authPromise = new Promise((resolve) => {
+            authResolve = resolve;
+        });
+
+        async function ensureAuth() {
+            if (auth && auth.currentUser) return auth.currentUser;
+            return authPromise;
+        }
+
+        // On Load: Hubungkan Firebase Auth
+        window.onload = async function() {
+            if (!auth) {
+                updateStatus("Firebase Offline", "red");
+                showToast("Menjalankan tanpa database cloud.", "exclamation-triangle");
+                return;
+            }
+
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await auth.signInWithCustomToken(__initial_auth_token);
+                } else {
+                    await auth.signInAnonymously();
+                }
+                updateStatus("Siap Menghubungkan", "emerald");
+            } catch (error) {
+                console.warn("Auth Custom gagal, mencoba login anonim dasar...", error);
+                try {
+                    await auth.signInAnonymously();
+                    updateStatus("Siap Menghubungkan", "emerald");
+                } catch(anonError) {
+                    updateStatus("Offline (Local Mode)", "red");
+                    showToast("Database Offline. Pairing Cloud dinonaktifkan.", "exclamation-triangle");
+                }
+            }
+
+            auth.onAuthStateChanged((user) => {
+                if (user) {
+                    currentUserId = user.uid;
+                    updateStatus("Siap Menghubungkan", "emerald");
+                    if (typeof authResolve === 'function') {
+                        authResolve(user);
+                    }
+                }
+            });
+        };
+
+        // --- SISTEM UTAMA DAN SINKRONISASI ---
+
+        // Fungsi pemilihan role langsung meminta izin kamera secara sinkron
+        function setRole(role) {
+            myRole = role;
+            document.getElementById('roleSelection').classList.add('hidden');
+            
+            if (role === 'laptop') {
+                document.getElementById('laptopWorkspace').classList.remove('hidden');
+                setupLaptopStudio();
+            } else {
+                document.getElementById('phoneWorkspace').classList.remove('hidden');
+                updateStatus("Mode HP Receiver", "emerald");
+            }
+        }
+
+        // --- STUDIO LAPTOP LOGIC ---
+        async function setupLaptopStudio() {
+            updateStatus("Menyiapkan Studio...", "indigo");
+            
+            // Generasi Kode Pairing Unik (6 Digit)
+            pairingCode = Math.floor(100000 + Math.random() * 900000).toString();
+            document.getElementById('pairingCodeDisplay').innerText = pairingCode;
+
+            // Memulai Kamera Utama Laptop - Memicu izin dialog browser seketika
+            await startCamera();
+            await enumerateCameras();
+
+            // Setup Firestore Document Listener jika Firebase aktif
+            if (db) {
+                listenToPairingSession();
+            } else {
+                showToast("Cloud Offline. Hanya berjalan secara lokal.", "exclamation-triangle");
+            }
+        }
+
+        // Memulai Kamera dengan penanganan fallback yang kuat jika strict constraints gagal
+        async function startCamera(deviceId = null) {
+            const video = document.getElementById('webcam');
+            const placeholder = document.getElementById('cameraPlaceholder');
+
+            if (activeStream) {
+                activeStream.getTracks().forEach(track => track.stop());
+            }
+
+            // Mencegah crash jika browser tidak mendukung API mediaDevices
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                placeholder.innerHTML = `<i class="fa-solid fa-video-slash text-red-500 text-3xl mb-2"></i><p class="text-xs text-red-400">Browser tidak mendukung kamera (butuh HTTPS).</p>`;
+                return;
+            }
+
+            const constraints = {
+                video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' },
+                audio: false
+            };
+
+            try {
+                activeStream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = activeStream;
+                placeholder.classList.add('opacity-0');
+                setTimeout(() => placeholder.classList.add('hidden'), 300);
+            } catch (err) {
+                console.warn("Gagal menggunakan constraint khusus kamera, mencoba generic fallback...", err);
+                try {
+                    activeStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                    video.srcObject = activeStream;
+                    placeholder.classList.add('opacity-0');
+                    setTimeout(() => placeholder.classList.add('hidden'), 300);
+                } catch (fallbackErr) {
+                    console.error("Semua akses kamera ditolak:", fallbackErr);
+                    placeholder.innerHTML = `<i class="fa-solid fa-video-slash text-red-500 text-3xl mb-2"></i><p class="text-xs text-red-400">Kamera tidak ditemukan atau izin ditolak.</p>`;
+                }
+            }
+        }
+
+        // Mengambil daftar kamera yang tersedia
+        async function enumerateCameras() {
+            const select = document.getElementById('cameraSelect');
+            if (!select) return;
+            select.innerHTML = '';
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const videoDevices = devices.filter(device => device.kind === 'videoinput');
+                
+                videoDevices.forEach((device, index) => {
+                    const option = document.createElement('option');
+                    option.value = device.deviceId;
+                    option.text = device.label || `Kamera ${index + 1}`;
+                    select.appendChild(option);
+                });
+            } catch (e) {
+                console.error("Gagal mendeteksi kamera:", e);
+            }
+        }
+
+        // Ganti Kamera Aktif
+        function changeCamera() {
+            const select = document.getElementById('cameraSelect');
+            if (select) {
+                startCamera(select.value);
+            }
+        }
+
+        // Mengambil Gambar dari Kamera Laptop
+        function takePicture() {
+            if (isSavingPhoto) return;
+            
+            const video = document.getElementById('webcam');
+            const canvas = document.getElementById('photoCanvas');
+            const flash = document.getElementById('flashEffect');
+            
+            if (!video || !video.srcObject) {
+                showToast("Kamera belum aktif!", "exclamation-triangle");
+                return;
+            }
+
+            // Animasi Flash Kamera
+            if (flash) {
+                flash.classList.remove('opacity-0');
+                flash.classList.add('opacity-100');
+                setTimeout(() => {
+                    flash.classList.remove('opacity-100');
+                    flash.classList.add('opacity-0');
+                }, 100);
+            }
+
+            const context = canvas.getContext('2d');
+            
+            // Limit resolusi maksimal ke HD (1280px) untuk keamanan transfer Firestore (Batas 1MB)
+            let width = video.videoWidth;
+            let height = video.videoHeight;
+            const maxDim = 1280;
+            if (width > maxDim || height > maxDim) {
+                if (width > height) {
+                    height = Math.round((height * maxDim) / width);
+                    width = maxDim;
+                } else {
+                    width = Math.round((width * maxDim) / height);
+                    height = maxDim;
+                }
+            }
+
+            canvas.width = width;
+            canvas.height = height;
+
+            // Membalikkan gambar horizontal untuk efek mirror
+            context.translate(canvas.width, 0);
+            context.scale(-1, 1);
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            context.setTransform(1, 0, 0, 1, 0, 0);
+
+            const photoDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+
+            // Tampilkan lokal ke galeri laptop
+            saveToLaptopGallery(photoDataUrl);
+
+            // Kirim ke cloud
+            if (db) {
+                uploadPhotoToSyncSession(photoDataUrl);
+            }
+        }
+
+        // Render lokal galeri laptop
+        const laptopPhotos = [];
+        function saveToLaptopGallery(dataUrl) {
+            laptopPhotos.unshift(dataUrl);
+            const container = document.getElementById('laptopGallery');
+            const emptyState = document.getElementById('emptyLaptopGallery');
+            
+            if (emptyState) {
+                emptyState.remove();
+            }
+
+            const counter = document.getElementById('photoCounter');
+            if (counter) {
+                counter.innerText = `${laptopPhotos.length} Foto`;
+            }
+
+            const item = document.createElement('div');
+            item.className = 'relative group aspect-video bg-zinc-950 rounded-lg overflow-hidden border border-zinc-800 shadow-md';
+            item.innerHTML = `
+                <img src="${dataUrl}" class="w-full h-full object-cover">
+                <div class="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2">
+                    <button onclick="downloadImage('${dataUrl}')" class="bg-indigo-600 hover:bg-indigo-500 p-2 rounded-md text-white text-xs cursor-pointer">
+                        <i class="fa-solid fa-download"></i>
+                    </button>
+                </div>
+            `;
+            if (container) {
+                container.insertBefore(item, container.firstChild);
+            }
+        }
+
+        // --- REALTIME SYNCING (FIRESTORE) ---
+
+        async function listenToPairingSession() {
+            if (!db) return;
+
+            try {
+                // Menjamin Rule 3: Tunggu Auth Selesai Sebelum Query
+                const user = await ensureAuth();
+                if (!user) return;
+
+                // Path Berdasarkan Rule 1 yang Ketat
+                const docRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('sessions').doc(pairingCode);
+                
+                // Pengecekan aman terhadap objek Firebase global
+                const timestampVal = (typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.FieldValue) ? 
+                                     firebase.firestore.FieldValue.serverTimestamp() : new Date();
+                
+                await docRef.set({
+                    ownerId: user.uid,
+                    createdAt: timestampVal,
+                    deviceConnected: false,
+                    latestPhoto: "",
+                    triggerShutter: false,
+                    lastTriggerTime: 0
+                }, { merge: true });
+
+                updateStatus("Menunggu HP terhubung...", "yellow");
+
+                // Mencegah memory leak / penumpukan listener Firestore
+                if (typeof unsubscribeDb === 'function') {
+                    unsubscribeDb();
+                }
+
+                unsubscribeDb = docRef.onSnapshot((snapshot) => {
+                    if (snapshot.exists) {
+                        const data = snapshot.data();
+                        
+                        // Melacak status koneksi HP
+                        if (data.deviceConnected) {
+                            updateStatus("HP Terhubung", "emerald");
+                            const statusElem = document.getElementById('syncDeviceCount');
+                            if (statusElem) {
+                                statusElem.innerText = "1 HP Terhubung";
+                                statusElem.className = "font-bold text-emerald-400";
+                            }
+                        } else {
+                            updateStatus("Menunggu HP...", "yellow");
+                            const statusElem = document.getElementById('syncDeviceCount');
+                            if (statusElem) {
+                                statusElem.innerText = "0 HP Terhubung";
+                                statusElem.className = "font-bold text-red-500";
+                            }
+                        }
+
+                        // Menggunakan state lokal laptop agar remote jepret tidak terganggu desinkronisasi jam lokal HP & Laptop
+                        if (data.triggerShutter && data.lastTriggerTime > lastProcessedTriggerTime) {
+                            lastProcessedTriggerTime = data.lastTriggerTime;
+                            takePicture();
+                            docRef.update({ triggerShutter: false }).catch(err => console.error(err));
+                        }
+                    }
+                }, (error) => {
+                    console.error("Firestore Listen Error:", error);
+                    updateStatus("Koneksi bermasalah", "red");
+                });
+            } catch (e) {
+                console.error("Gagal menginisialisasi sesi pairing:", e);
+                updateStatus("Offline (Local Mode)", "red");
+            }
+        }
+
+        async function uploadPhotoToSyncSession(dataUrl) {
+            if (!db) return;
+            isSavingPhoto = true;
+            try {
+                const user = await ensureAuth();
+                if (!user) return;
+
+                const docRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('sessions').doc(pairingCode);
+                await docRef.update({
+                    latestPhoto: dataUrl,
+                    timestamp: Date.now()
+                });
+                showToast("Foto terkirim ke HP!", "cloud");
+            } catch (err) {
+                console.error("Upload gagal:", err);
+                showToast("Gagal mengirim foto ke HP.", "exclamation-triangle");
+            } finally {
+                isSavingPhoto = false;
+            }
+        }
+
+        // --- RECEIVER HP LOGIC ---
+        async function connectPhone() {
+            if (!db) {
+                showToast("Database cloud offline. Tidak dapat melakukan pairing.", "exclamation-triangle");
+                return;
+            }
+
+            const codeInput = document.getElementById('phoneCodeInput').value.trim();
+            if (codeInput.length < 5) {
+                showToast("Kode pairing tidak valid!", "exclamation-circle");
+                return;
+            }
+
+            pairingCode = codeInput;
+            updateStatus("Menyambungkan...", "indigo");
+
+            try {
+                const user = await ensureAuth();
+                if (!user) return;
+
+                const docRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('sessions').doc(pairingCode);
+                const docSnap = await docRef.get();
+                
+                if (docSnap.exists) {
+                    await docRef.update({
+                        deviceConnected: true
+                    });
+
+                    document.getElementById('phonePairingForm').classList.add('hidden');
+                    document.getElementById('phoneConnectedView').classList.remove('hidden');
+                    document.getElementById('connectedCodeDisplay').innerText = pairingCode;
+                    
+                    updateStatus("Terhubung ke Studio", "emerald");
+                    showToast("Koneksi Berhasil!", "check-circle");
+
+                    listenToIncomingPhotos();
+                } else {
+                    updateStatus("Koneksi Gagal", "red");
+                    showToast("Kode tidak terdaftar di Laptop!", "exclamation-triangle");
+                }
+            } catch (e) {
+                console.error("Gagal menyambung:", e);
+                showToast("Error menyambungkan perangkat.", "times");
+            }
+        }
+
+        // HP mendengarkan pengiriman foto dari Laptop
+        const phonePhotos = [];
+        async function listenToIncomingPhotos() {
+            if (!db) return;
+            try {
+                const user = await ensureAuth();
+                if (!user) return;
+
+                const docRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('sessions').doc(pairingCode);
+                
+                if (typeof unsubscribeDb === 'function') {
+                    unsubscribeDb();
+                }
+
+                unsubscribeDb = docRef.onSnapshot((snapshot) => {
+                    if (snapshot.exists) {
+                        const data = snapshot.data();
+                        
+                        if (data.latestPhoto && !phonePhotos.includes(data.latestPhoto)) {
+                            phonePhotos.unshift(data.latestPhoto);
+                            saveToPhoneGallery(data.latestPhoto);
+                        }
+                    }
+                }, (error) => {
+                    console.error("Gagal mendengarkan update foto:", error);
+                });
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        // Menyimpan & Merender foto di HP
+        function saveToPhoneGallery(dataUrl) {
+            const container = document.getElementById('phoneGallery');
+            const emptyState = document.getElementById('emptyPhoneGallery');
+            
+            if (emptyState) {
+                emptyState.remove();
+            }
+
+            const counter = document.getElementById('phonePhotoCount');
+            if (counter) {
+                counter.innerText = `${phonePhotos.length} Tersimpan`;
+            }
+
+            const item = document.createElement('div');
+            item.className = 'relative group aspect-video bg-zinc-950 rounded-lg overflow-hidden border border-zinc-800 shadow-md';
+            item.innerHTML = `
+                <img src="${dataUrl}" class="w-full h-full object-cover">
+                <div class="absolute inset-0 bg-black/70 flex flex-col items-center justify-center space-y-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button onclick="downloadImage('${dataUrl}')" class="bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold px-3 py-1 rounded shadow-lg cursor-pointer">
+                        <i class="fa-solid fa-download mr-1"></i> Simpan
+                    </button>
+                    <span class="text-[9px] text-zinc-400">Tekan jika tidak terunduh</span>
+                </div>
+            `;
+            if (container) {
+                container.insertBefore(item, container.firstChild);
+            }
+
+            // Picu download otomatis ke penyimpanan lokal HP
+            downloadImage(dataUrl);
+            showToast("Foto masuk & otomatis diunduh!", "arrow-down");
+        }
+
+        // Trigger remote shutter dari HP ke Laptop
+        async function triggerRemoteShutter() {
+            if (!db) return;
+            try {
+                const user = await ensureAuth();
+                if (!user) return;
+
+                const docRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('sessions').doc(pairingCode);
+                await docRef.update({
+                    triggerShutter: true,
+                    lastTriggerTime: Date.now()
+                });
+                showToast("Mengirim jepretan...", "camera");
+            } catch (err) {
+                console.error("Gagal mengirim remote trigger:", err);
+            }
+        }
+
+        // --- FITUR UTILITAS ---
+
+        // Fungsi Download Gambar (Safe Fallback)
+        function downloadImage(dataUrl) {
+            try {
+                const link = document.createElement('a');
+                link.href = dataUrl;
+                link.download = `V-Shoot-${Date.now()}.jpg`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            } catch (e) {
+                console.warn("Auto-download terhambat sandbox. Melakukan fallback copy/buka tab.", e);
+                const newTab = window.open();
+                if(newTab) {
+                    newTab.document.write(`<img src="${dataUrl}" style="max-width:100%; height:auto;" /><br><p style="font-family:sans-serif; text-align:center;">Tekan lama gambar untuk menyimpan ke galeri HP</p>`);
+                }
+            }
+        }
+
+        // Salin Kode Pairing ke Clipboard
+        function copyPairingCode() {
+            const codeDisplay = document.getElementById('pairingCodeDisplay');
+            if (!codeDisplay) return;
+            const code = codeDisplay.innerText;
+            if (code === "------") return;
+
+            const tempInput = document.createElement('input');
+            tempInput.value = code;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+
+            showToast("Kode berhasil disalin!", "copy");
+        }
+
+        // Custom Toast System
+        function showToast(message, iconName = 'info-circle') {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toastMessage');
+            const toastIcon = document.getElementById('toastIcon');
+
+            if (!toast || !toastMsg || !toastIcon) return;
+
+            toastMsg.innerText = message;
+            toastIcon.className = `fa-solid fa-${iconName}`;
+
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+                toast.classList.remove('translate-y-0', 'opacity-100');
+            }, 3000);
+        }
+
+        // Mengganti UI Status secara dinamis (Aman dari Tailwind JIT Bug)
+        function updateStatus(text, colorName) {
+            const dot = document.getElementById('statusDot');
+            const statusTxt = document.getElementById('statusText');
+
+            if (statusTxt) statusTxt.innerText = text;
+            if (!dot) return;
+            
+            dot.className = "w-2 h-2 rounded-full animate-pulse";
+            if (colorName === "emerald") {
+                dot.classList.add("bg-emerald-500");
+            } else if (colorName === "indigo") {
+                dot.classList.add("bg-indigo-500");
+            } else if (colorName === "yellow") {
+                dot.classList.add("bg-yellow-500");
+            } else {
+                dot.classList.add("bg-red-500");
+            }
+        }
+    </script>
+</body>
+</html>
